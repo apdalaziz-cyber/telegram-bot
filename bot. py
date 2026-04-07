@@ -1,0 +1,85 @@
+# ------------------- بيانات الدخول -------------------
+API_ID = 34153766  # رقمك
+API_HASH = "0d84a93c59b1e7758d7bed60f8e2d625"
+SESSION_STRING = """BAIJJSYAYe7ZYs3L2vRtwBnFTVwglP2hQfb247Wh2OKqOpB_HaT0uBnpTbPm2ygQKQf_iUpQDY8mgjD4vbnvWxLZ1oOkOI0x85H0R0J2kLGyU7Vk92C0dD0DQBNeYH_gp9AbOVX-6a2atBDjLJ92ZIp-XSTWG7jlLZHx3LE9I-em5cHlEPd9GxteMfH_KCdql1F8tj53C3W-PVLEIIgyh6ATth83-4xhbdm0KSLNltMsUJeUPg1p93-aV-eByAcTg_CTPTupkT5W1QanlUeJwVfeSp_a1llBKEBuN5D8hxYew5HALDpRIQsMvJgbDFk4RqHrg8brepWhtOlJfnS4pCjpvmXkYAAAAAIMWAM6AA"""
+
+# ---------------------------------------------------
+
+from pyrogram import Client, filters
+from pyrogram.types import Message
+from pytgcalls import PyTgCalls, Stream
+from pytgcalls.types import AudioPiped
+from yt_dlp import YoutubeDL
+import re
+
+# إعدادات البحث
+ydl_opts = {'format': 'bestaudio/best', 'quiet': True, 'noplaylist': True}
+app = Client("music_account", api_id=API_ID, api_hash=API_HASH, session_string=SESSION_STRING)
+call = PyTgCalls(app)
+call.start()
+
+# لتخزين رابط الأغنية مؤقتاً
+temp_data = {}
+
+# دالة البحث عن الأغنية
+async def search_song(query):
+    with YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(f"ytsearch:{query}", download=False)
+        if info and 'entries' in info and info['entries']:
+            best = info['entries'][0]
+            return best['url'], best['title']
+    return None, None
+
+# أمر /start
+@app.on_message(filters.command("start"))
+async def start_cmd(client, message: Message):
+    await message.reply_text("✨ منور بوت الموسيقى في الكول ✨💯\n\nأبعت اسم الأغنية اللي عايز تشغلها:")
+
+# استقبال اسم الأغنية
+@app.on_message(filters.text & filters.private & ~filters.command(["start"]))
+async def get_song(client, message: Message):
+    msg = await message.reply_text(f"🔍 ببحث عن: {message.text}...")
+    url, title = await search_song(message.text)
+    if url:
+        temp_data[message.chat.id] = url
+        await msg.edit_text(f"✅ {title}\n\nأبعت رابط الكول (Voice Chat) الآن:")
+    else:
+        await msg.edit_text("❌ مفيش نتائج. جرب اسم تاني.")
+
+# استقبال رابط الكول وتشغيل الأغنية
+@app.on_message(filters.text & filters.private & filters.regex(r"https://t.me/"))
+async def join_and_play(client, message: Message):
+    chat_id = None
+    # استخراج ID المجموعة من الرابط
+    match = re.search(r"t.me/(?:c/)?(\d+)", message.text)
+    if match:
+        chat_id = int("-100" + match.group(1))
+    else:
+        await message.reply_text("❌ الرابط مش صحيح.")
+        return
+
+    url = temp_data.get(message.chat.id)
+    if not url:
+        await message.reply_text("❌ مفيش أغنية. جرب تبحث تاني.")
+        return
+
+    await message.reply_text("🎵 جاري الدخول والتشغيل...")
+    try:
+        await call.join_group_call(chat_id, AudioPiped(Stream(url)))
+        await message.reply_text("🎶 بيشتغل! استمتع.")
+    except Exception as e:
+        await message.reply_text(f"❌ فشل: {e}")
+
+# أوامر التحكم (مخصوصة ليك انت بس)
+OWNER_ID = 201206844236  # غير ده بأيديك (رقم تليفونك بدون +)
+
+@app.on_message(filters.command("stop") & filters.user(OWNER_ID))
+async def stop_music(client, message: Message):
+    if message.chat.id in call.active_calls:
+        await call.leave_group_call(message.chat.id)
+        await message.reply_text("👋 خلصت الأغنية، طلعت من الكول.")
+    else:
+        await message.reply_text("مفيش مكالمة شغالة.")
+
+print("✅ البوت شغال...")
+app.run()
